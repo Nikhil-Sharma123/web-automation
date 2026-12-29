@@ -1,5 +1,12 @@
 const { test, expect } = require('@playwright/test');
 require('dotenv').config();
+const {
+  DemoStageLoginPage,
+  CreateDemoBuildingPage,
+  SuperAdminApprovalPage,
+  MailcatcherPage,
+  ConfirmAccountPage,
+} = require('../pages/FreeDemoPage');
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  SHARED CONSOLE HELPERS
@@ -139,7 +146,7 @@ test.describe('FreeDemo', () => {
     const demoShortname        = process.env.DEMO_SHORTNAME         || 'FL123';
     const demoFirstName        = process.env.DEMO_FIRST_NAME        || 'Financial';
     const demoLastName         = process.env.DEMO_LAST_NAME         || 'World';
-    const building_name        = process.env.BUILDING_NAME          || 'Playwright world';
+    const building_name        = process.env.DEMO_BUILDING_NAME     || 'Playwright world';
     const demoPhone            = process.env.DEMO_PHONE             || '9996004439';
     const demoAddress          = process.env.DEMO_ADDRESS           || 'Canada';
     const demoBuildingPassword = process.env.DEMO_BUILDING_PASSWORD;
@@ -157,6 +164,10 @@ test.describe('FreeDemo', () => {
     const results = [];
     const step    = makeStepRunner(results, page);
 
+    const stageLogin    = new DemoStageLoginPage(page);
+    const demoForm       = new CreateDemoBuildingPage(page);
+    const approvalPage   = new SuperAdminApprovalPage(page);
+
     let confirmPage;
 
     console.log(`\n${HR_THICK}`);
@@ -167,51 +178,22 @@ test.describe('FreeDemo', () => {
 
     // ── Stage Login ────────────────────────────────────────────────────────────
     await step('Stage Login', async () => {
-      await page.goto(baseUrl);
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@placeholder="User Name"]', userName);
-      await page.fill('xpath=//input[@type="password"]', password);
-      try { await page.click('#Icon_ionic-md-eye-off', { timeout: 3000 }); } catch (_) {}
-      await page.click('xpath=//button[@class="customButton  btn btn-primary"]');
-      await page.waitForTimeout(2000);
+      await stageLogin.login(baseUrl, userName, password);
     }, { critical: true });
 
     // ── Fill & Submit Demo Form ────────────────────────────────────────────────
     await step('Fill & Submit Demo Form', async () => {
-      for (let i = 0; i <= 15; i++) {
-        await page.evaluate(() => window.scrollBy(0, 200));
-        await page.waitForTimeout(300);
-      }
-      await page.click('xpath=//a[@href="/creatingBuilding"]');
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@name="firstName"]', demoFirstName);
-      await page.waitForTimeout(500);
-      await page.fill('xpath=//input[@name="lastName"]', demoLastName);
-      await page.waitForTimeout(500);
-      await page.fill('xpath=//input[@name="buildingEmail"]', demoEmail);
-      await page.click('css=.dropbtn');
-      await page.waitForTimeout(1000);
-      await page.fill('css=#myInput', '91');
-      await page.waitForTimeout(1000);
-      await page.click('xpath=//div[@class="md-country-picker-item false"][normalize-space()="IN +91"]');
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@name="buildingPhone"]', demoPhone);
-      await page.fill('xpath=//input[@name="buildingName"]', building_name);
-      await page.fill('xpath=//input[@name="buildingShortName"]', demoShortname);
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@placeholder="Enter building address"]', demoAddress);
-      await page.waitForTimeout(3000);
-      await page.click('xpath=//div[@class="autocomplete-dropdown-container"]/div[2]');
-      await page.waitForTimeout(2000);
-      try {
-        await page.click('xpath=//div[@class="Select RemoveLine__placeholder css-1wa3eu0-placeholder"]');
-        await page.click('xpath=//div[@id="react-select-2-option-5"]');
-      } catch (_) {}
-      await page.fill('xpath=//input[@name="password"]', demoBuildingPassword);
-      await page.fill('xpath=//input[@placeholder="Confirm password"]', demoBuildingPassword);
-      await page.waitForTimeout(2000);
-      await page.click('xpath=//button[@type="Submit"]');
-      await page.waitForTimeout(5000);
+      await demoForm.open();
+      await demoForm.fillAndSubmit({
+        firstName: demoFirstName,
+        lastName: demoLastName,
+        email: demoEmail,
+        phone: demoPhone,
+        buildingName: building_name,
+        shortName: demoShortname,
+        address: demoAddress,
+        password: demoBuildingPassword,
+      });
     }, { critical: true });
 
     // ── Super Admin Approval ────────────────────────────────────────────────────
@@ -219,21 +201,8 @@ test.describe('FreeDemo', () => {
       const contextSuper = await browser.newContext();
       const pageSuper    = await contextSuper.newPage();
       try {
-        await pageSuper.goto(superAdminUrl);
-        await pageSuper.waitForTimeout(1000);
-        await pageSuper.fill('xpath=//input[@placeholder="Email ID"]', superAdminEmail);
-        await pageSuper.fill('xpath=//input[@placeholder="Password"]', superAdminPassword);
-        await pageSuper.waitForTimeout(1000);
-        await pageSuper.click('xpath=//button[@type="Submit"]');
-        await pageSuper.waitForTimeout(3000);
-        const viewBtn    = pageSuper.locator('xpath=//tbody/tr[1]/td[7]/div[1]/button[1]');
-        await viewBtn.waitFor({ state: 'visible', timeout: 10000 });
-        await viewBtn.click();
-        await pageSuper.waitForTimeout(3000);
-        const approveBtn = pageSuper.locator('xpath=//div[@class="common_M_Red_Btn"]/button');
-        await approveBtn.waitFor({ state: 'visible', timeout: 10000 });
-        await approveBtn.click();
-        await pageSuper.waitForTimeout(2000);
+        await new SuperAdminApprovalPage(pageSuper)
+          .approveFirstPendingBuilding(superAdminUrl, superAdminEmail, superAdminPassword);
       } finally {
         await contextSuper.close();
       }
@@ -242,34 +211,12 @@ test.describe('FreeDemo', () => {
     // ── Mailcatcher Verification ────────────────────────────────────────────────
     await step('Mailcatcher Verification', async () => {
       const pageMail = await context.newPage();
-      await pageMail.goto(mailcatcherUrl);
-      await pageMail.waitForTimeout(2000);
+      const mailcatcher = new MailcatcherPage(pageMail);
 
-      let emailFound = false, mailRow = null;
-      for (let attempt = 1; attempt <= 15; attempt++) {
-        await pageMail.reload({ waitUntil: 'networkidle' });
-        await pageMail.waitForTimeout(2000);
-        const rows = await pageMail.locator('nav#messages table tbody tr').all();
-        for (const row of rows) {
-          const nameText  = await row.locator('td').nth(1).innerText().catch(() => '');
-          const titleText = await row.locator('td').nth(2).innerText().catch(() => '');
-          if (
-            nameText.toLowerCase().includes(demoEmail.toLowerCase()) &&
-            titleText.toLowerCase().includes('confirmation instructions')
-          ) {
-            mailRow = row; emailFound = true; break;
-          }
-        }
-        if (emailFound) break;
-        await pageMail.waitForTimeout(4000);
-      }
-      if (!emailFound) throw new Error('Confirmation Instructions email not found in Mailcatcher after 15 attempts');
+      const mailRow = await mailcatcher.findConfirmationEmail(mailcatcherUrl, demoEmail);
+      if (!mailRow) throw new Error('Confirmation Instructions email not found in Mailcatcher after 15 attempts');
 
-      await mailRow.locator('td').nth(2).click();
-      await pageMail.waitForTimeout(2000);
-
-      const frameElement = await pageMail.waitForSelector('iframe');
-      const emailFrame   = await frameElement.contentFrame();
+      const emailFrame = await mailcatcher.openEmailFrame(mailRow);
       if (!emailFrame) throw new Error('Could not find email body iframe in Mailcatcher');
 
       const [newPage] = await Promise.all([
@@ -282,18 +229,7 @@ test.describe('FreeDemo', () => {
     // ── Confirm Account Login ───────────────────────────────────────────────────
     await step('Confirm Account Login', async () => {
       if (!confirmPage) throw new Error('confirmPage not available — previous step may have failed');
-      await confirmPage.bringToFront();
-      await confirmPage.waitForLoadState();
-      await confirmPage.waitForTimeout(3000);
-      await confirmPage.fill('xpath=//input[@placeholder="Email ID"]', demoEmail);
-      await confirmPage.fill('xpath=//input[@placeholder="Password"]', demoBuildingPassword);
-      await confirmPage.waitForTimeout(1000);
-      try {
-        await confirmPage.click('xpath=//span[@class="eyeCloseIcon"]//*[name()="svg"]');
-        await confirmPage.waitForTimeout(1000);
-      } catch (_) {}
-      await confirmPage.click('xpath=//button[@type="submit"]');
-      await confirmPage.waitForTimeout(5000);
+      await new ConfirmAccountPage(confirmPage).login(demoEmail, demoBuildingPassword);
     });
 
     // ── Summary ────────────────────────────────────────────────────────────────

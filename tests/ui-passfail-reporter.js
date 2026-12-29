@@ -29,7 +29,7 @@ function summaryBox(label, color) {
 // whole flow (auth/session gates) rather than a single broken feature —
 // weighted as CRITICAL in the health score, same spirit as the reference
 // QA report's "2 Critical" bugs dragging the score well below the raw pass rate.
-const CRITICAL_NAME_PATTERN = /login|auth|session/i;
+const CRITICAL_NAME_PATTERN = /login|auth|\bsession\b/i;
 
 class UiPassFailReporter {
   constructor() {

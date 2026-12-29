@@ -1,5 +1,13 @@
 const { test, expect } = require('@playwright/test');
 require('dotenv').config();
+const {
+  DemoStageLoginPage,
+  CreateDemoBuildingPage,
+  SuperAdminApprovalPage,
+  MailcatcherPage,
+  ConfirmAccountPage,
+} = require('../pages/FreeDemoPage');
+const { SuperAdminLoginPage, BuildingsPage } = require('../pages/SuperAdminPage');
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  SHARED CONSOLE HELPERS
@@ -158,6 +166,9 @@ test.describe('FreeDemo + DeleteBuilding', () => {
     const results = [];
     const step    = makeStepRunner(results, page);
 
+    const stageLogin = new DemoStageLoginPage(page);
+    const demoForm    = new CreateDemoBuildingPage(page);
+
     let confirmPage;
 
     console.log(`\n${HR_THICK}`);
@@ -168,48 +179,18 @@ test.describe('FreeDemo + DeleteBuilding', () => {
 
     // ── Part 1: Stage Login & Submit Demo Form ─────────────────────────────────
     await step('Part 1 · Stage Login & Demo Form', async () => {
-      await page.goto(baseUrl);
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@placeholder="User Name"]', userName);
-      await page.fill('xpath=//input[@type="password"]', password);
-      try { await page.click('#Icon_ionic-md-eye-off', { timeout: 3000 }); } catch (_) {}
-      await page.click('xpath=//button[@class="customButton  btn btn-primary"]');
-      await page.waitForTimeout(2000);
-
-      for (let i = 0; i <= 15; i++) {
-        await page.evaluate(() => window.scrollBy(0, 200));
-        await page.waitForTimeout(300);
-      }
-      await page.click('xpath=//a[@href="/creatingBuilding"]');
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@name="firstName"]', demoFirstName);
-      await page.waitForTimeout(500);
-      await page.fill('xpath=//input[@name="lastName"]', demoLastName);
-      await page.waitForTimeout(500);
-      await page.fill('xpath=//input[@name="buildingEmail"]', demoEmail);
-      await page.click('css=.dropbtn');
-      await page.waitForTimeout(1000);
-      await page.fill('css=#myInput', '91');
-      await page.waitForTimeout(1000);
-      await page.click('xpath=//div[@class="md-country-picker-item false"][normalize-space()="IN +91"]');
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@name="buildingPhone"]', demoPhone);
-      await page.fill('xpath=//input[@name="buildingName"]', demoBuildingName);
-      await page.fill('xpath=//input[@name="buildingShortName"]', demoShortname);
-      await page.waitForTimeout(1000);
-      await page.fill('xpath=//input[@placeholder="Enter building address"]', demoAddress);
-      await page.waitForTimeout(3000);
-      await page.click('xpath=//div[@class="autocomplete-dropdown-container"]/div[2]');
-      await page.waitForTimeout(2000);
-      try {
-        await page.click('xpath=//div[@class="Select RemoveLine__placeholder css-1wa3eu0-placeholder"]');
-        await page.click('xpath=//div[@id="react-select-2-option-5"]');
-      } catch (_) {}
-      await page.fill('xpath=//input[@name="password"]', demoBuildingPassword);
-      await page.fill('xpath=//input[@placeholder="Confirm password"]', demoBuildingPassword);
-      await page.waitForTimeout(2000);
-      await page.click('xpath=//button[@type="Submit"]');
-      await page.waitForTimeout(5000);
+      await stageLogin.login(baseUrl, userName, password);
+      await demoForm.open();
+      await demoForm.fillAndSubmit({
+        firstName: demoFirstName,
+        lastName: demoLastName,
+        email: demoEmail,
+        phone: demoPhone,
+        buildingName: demoBuildingName,
+        shortName: demoShortname,
+        address: demoAddress,
+        password: demoBuildingPassword,
+      });
     }, { critical: true });
 
     // ── Part 2: Super Admin Approval ───────────────────────────────────────────
@@ -217,21 +198,8 @@ test.describe('FreeDemo + DeleteBuilding', () => {
       const contextSuper = await browser.newContext();
       const pageSuper    = await contextSuper.newPage();
       try {
-        await pageSuper.goto(superAdminUrl);
-        await pageSuper.waitForTimeout(1000);
-        await pageSuper.fill('xpath=//input[@placeholder="Email ID"]', superAdminEmail);
-        await pageSuper.fill('xpath=//input[@placeholder="Password"]', superAdminPassword);
-        await pageSuper.waitForTimeout(1000);
-        await pageSuper.click('xpath=//button[@type="Submit"]');
-        await pageSuper.waitForTimeout(3000);
-        const viewBtn = pageSuper.locator('xpath=//tbody/tr[1]/td[7]/div[1]/button[1]');
-        await viewBtn.waitFor({ state: 'visible', timeout: 10000 });
-        await viewBtn.click();
-        await pageSuper.waitForTimeout(3000);
-        const approveBtn = pageSuper.locator('xpath=//div[@class="common_M_Red_Btn"]/button');
-        await approveBtn.waitFor({ state: 'visible', timeout: 10000 });
-        await approveBtn.click();
-        await pageSuper.waitForTimeout(2000);
+        await new SuperAdminApprovalPage(pageSuper)
+          .approveFirstPendingBuilding(superAdminUrl, superAdminEmail, superAdminPassword);
       } finally {
         await contextSuper.close();
       }
@@ -240,33 +208,12 @@ test.describe('FreeDemo + DeleteBuilding', () => {
     // ── Part 3: Mailcatcher Verification ───────────────────────────────────────
     await step('Part 3 · Mailcatcher Verification', async () => {
       const pageMail = await context.newPage();
-      await pageMail.goto(mailcatcherUrl);
-      await pageMail.waitForTimeout(2000);
+      const mailcatcher = new MailcatcherPage(pageMail);
 
-      let emailFound = false, mailRow = null;
-      for (let attempt = 1; attempt <= 15; attempt++) {
-        await pageMail.reload({ waitUntil: 'networkidle' });
-        await pageMail.waitForTimeout(2000);
-        const rows = await pageMail.locator('nav#messages table tbody tr').all();
-        for (const row of rows) {
-          const nameText  = await row.locator('td').nth(1).innerText().catch(() => '');
-          const titleText = await row.locator('td').nth(2).innerText().catch(() => '');
-          if (
-            nameText.toLowerCase().includes(demoEmail.toLowerCase()) &&
-            titleText.toLowerCase().includes('confirmation instructions')
-          ) {
-            mailRow = row; emailFound = true; break;
-          }
-        }
-        if (emailFound) break;
-        await pageMail.waitForTimeout(4000);
-      }
-      if (!emailFound) throw new Error('Confirmation Instructions email not found in Mailcatcher after 15 attempts');
+      const mailRow = await mailcatcher.findConfirmationEmail(mailcatcherUrl, demoEmail);
+      if (!mailRow) throw new Error('Confirmation Instructions email not found in Mailcatcher after 15 attempts');
 
-      await mailRow.locator('td').nth(2).click();
-      await pageMail.waitForTimeout(2000);
-      const frameElement = await pageMail.waitForSelector('iframe');
-      const emailFrame   = await frameElement.contentFrame();
+      const emailFrame = await mailcatcher.openEmailFrame(mailRow);
       if (!emailFrame) throw new Error('Could not access email body iframe');
 
       const pagePromise = context.waitForEvent('page', { timeout: 30000 });
@@ -284,18 +231,7 @@ test.describe('FreeDemo + DeleteBuilding', () => {
     // ── Part 4: New Building Login ─────────────────────────────────────────────
     await step('Part 4 · New Building Login', async () => {
       if (!confirmPage) throw new Error('confirmPage not available — previous step may have failed');
-      await confirmPage.bringToFront();
-      await confirmPage.waitForLoadState();
-      await confirmPage.waitForTimeout(3000);
-      await confirmPage.fill('xpath=//input[@placeholder="Email ID"]', demoEmail);
-      await confirmPage.fill('xpath=//input[@placeholder="Password"]', demoBuildingPassword);
-      await confirmPage.waitForTimeout(1000);
-      try {
-        await confirmPage.click('xpath=//span[@class="eyeCloseIcon"]//*[name()="svg"]');
-        await confirmPage.waitForTimeout(1000);
-      } catch (_) {}
-      await confirmPage.click('xpath=//button[@type="submit"]');
-      await confirmPage.waitForTimeout(5000);
+      await new ConfirmAccountPage(confirmPage).login(demoEmail, demoBuildingPassword);
     });
 
     // ── Part 5: Super Admin Deactivate & Delete ────────────────────────────────
@@ -303,84 +239,27 @@ test.describe('FreeDemo + DeleteBuilding', () => {
       const contextDelete = await browser.newContext();
       const pageDelete    = await contextDelete.newPage();
       try {
-        await pageDelete.goto(superAdminUrl, { waitUntil: 'domcontentloaded' });
-        await pageDelete.fill('xpath=//input[@placeholder="Email ID"]', superAdminEmail);
-        await pageDelete.fill('xpath=//input[@placeholder="Password"]', superAdminPassword);
-        await pageDelete.click('xpath=//button[@type="Submit"]');
-        await pageDelete.waitForLoadState('networkidle');
-        await pageDelete.waitForTimeout(2000);
+        const deleteLogin     = new SuperAdminLoginPage(pageDelete);
+        const buildingsPage   = new BuildingsPage(pageDelete);
+
+        await deleteLogin.goto(superAdminUrl);
+        await deleteLogin.login(superAdminEmail, superAdminPassword);
 
         for (let i = 0; i < 3; i++) {
-          const buildingsTab = pageDelete.locator('a, span, button').filter({ hasText: /^Buildings$/ }).first();
-          await buildingsTab.waitFor({ state: 'visible', timeout: 10000 });
-          await buildingsTab.click();
-          await pageDelete.waitForLoadState('networkidle');
-          await pageDelete.waitForTimeout(3000);
+          await buildingsPage.openBuildingsTab();
+          await buildingsPage.openFirstBuildingView();
 
-          const viewBtn = pageDelete.getByRole('row')
-            .filter({ has: pageDelete.getByRole('button', { name: /^View$/ }) })
-            .first()
-            .getByRole('button', { name: /^View$/ });
-          await viewBtn.waitFor({ state: 'visible', timeout: 20000 });
-          await viewBtn.scrollIntoViewIfNeeded();
-          await pageDelete.waitForTimeout(1500);
-          await viewBtn.hover();
-          await pageDelete.waitForTimeout(1000);
-          await viewBtn.click();
-          await pageDelete.waitForLoadState('networkidle');
-          await pageDelete.waitForTimeout(3000);
-
-          const noDataVisible = await pageDelete
-            .locator('h5, h6, p').filter({ hasText: /No data found/i }).first()
-            .isVisible({ timeout: 3000 }).catch(() => false);
-          if (noDataVisible) {
-            await pageDelete.goBack();
-            await pageDelete.waitForLoadState('networkidle');
-            await pageDelete.waitForTimeout(2000);
+          if (await buildingsPage.isNoDataShown()) {
+            await buildingsPage.goBackToList();
             continue;
           }
 
-          const deactivateBtn = pageDelete.locator('button').filter({ hasText: /De.?Activate/i }).first();
-          await deactivateBtn.waitFor({ state: 'visible', timeout: 15000 });
-          await pageDelete.waitForTimeout(1000);
-          await deactivateBtn.click();
-          const confirmYesBtn = pageDelete.locator('button').filter({ hasText: /^Yes$/i }).first();
-          await confirmYesBtn.waitFor({ state: 'visible', timeout: 10000 });
-          await pageDelete.waitForTimeout(500);
-          await confirmYesBtn.click();
-          await pageDelete.waitForLoadState('networkidle');
-          await pageDelete.waitForTimeout(2000);
+          await buildingsPage.deactivateCurrentBuilding();
+          await buildingsPage.openDeactivatedBuildingsTab();
 
-          const deactivatedTab = pageDelete.locator('a, span, button').filter({ hasText: /^Deactivated Buildings$/ }).first();
-          await deactivatedTab.waitFor({ state: 'visible', timeout: 10000 });
-          await deactivatedTab.click();
-          await pageDelete.waitForLoadState('networkidle');
-          await pageDelete.waitForTimeout(3000);
+          if (!(await buildingsPage.tryOpenFirstDeactivatedBuildingView())) continue;
 
-          const deactivatedViewBtn = pageDelete.getByRole('row')
-            .filter({ has: pageDelete.getByRole('button', { name: /^View$/ }) })
-            .first()
-            .getByRole('button', { name: /^View$/ });
-          if (!await deactivatedViewBtn.isVisible({ timeout: 8000 }).catch(() => false)) continue;
-
-          await deactivatedViewBtn.scrollIntoViewIfNeeded();
-          await pageDelete.waitForTimeout(1500);
-          await deactivatedViewBtn.hover();
-          await pageDelete.waitForTimeout(1000);
-          await deactivatedViewBtn.click();
-          await pageDelete.waitForLoadState('networkidle');
-          await pageDelete.waitForTimeout(3000);
-
-          const deleteBtn = pageDelete.locator('button').filter({ hasText: /^Delete$/i }).first();
-          await deleteBtn.waitFor({ state: 'visible', timeout: 10000 });
-          await pageDelete.waitForTimeout(1000);
-          await deleteBtn.click();
-          const deleteYesBtn = pageDelete.locator('button').filter({ hasText: /^Yes$/i }).first();
-          await deleteYesBtn.waitFor({ state: 'visible', timeout: 10000 });
-          await pageDelete.waitForTimeout(500);
-          await deleteYesBtn.click();
-          await pageDelete.waitForLoadState('networkidle');
-          await pageDelete.waitForTimeout(2000);
+          await buildingsPage.deleteCurrentBuilding();
           break;
         }
       } finally {

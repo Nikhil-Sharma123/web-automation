@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const dotenv = require('dotenv');
 const path = require('path');
 const nspell = require('nspell');
+const { RentalLoginPage, RentalDashboardPage } = require('../pages/RentalPage');
 
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
@@ -242,43 +243,50 @@ function makeStepRunner(results, page) {
       return;
     }
 
-    return test.step(name, async () => {
-      const t0 = Date.now();
-      try {
+    const t0 = Date.now();
+    try {
+      // fn() and the UI audit run INSIDE test.step() so that, if either throws,
+      // Playwright records THIS step itself as failed (with this exact error) —
+      // not just a swallowed internal detail. That's what makes each issue show
+      // up as its own clear, separate entry in the HTML/console QA reports
+      // instead of one vague bundled "N modules failed" line at the very end.
+      await test.step(name, async () => {
         await fn();
         if (!critical) await checkPageHealth(page, name);
+      });
 
-        const dur = Date.now() - t0;
-        results.push({ name, status: 'pass', dur });
-        console.log(
-          `  ${C.green}${C.bold}✓${C.reset}  ${C.bold}${name.padEnd(34)}${C.reset}` +
-          `  ${C.dim}${fmtDur(dur)}${C.reset}`
-        );
-      } catch (err) {
-        const dur           = Date.now() - t0;
-        const msg           = stripAnsi(err.message || '').split('\n')[0].trim();
-        const autoStopper   = !!err.isShowStopper;
-        const effectiveCrit = critical || autoStopper;
+      const dur = Date.now() - t0;
+      results.push({ name, status: 'pass', dur });
+      console.log(
+        `  ${C.green}${C.bold}✓${C.reset}  ${C.bold}${name.padEnd(34)}${C.reset}` +
+        `  ${C.dim}${fmtDur(dur)}${C.reset}`
+      );
+    } catch (err) {
+      const dur           = Date.now() - t0;
+      const msg           = stripAnsi(err.message || '').split('\n')[0].trim();
+      const autoStopper   = !!err.isShowStopper;
+      const effectiveCrit = critical || autoStopper;
 
-        if (!err.pageUrl) err.pageUrl = page.url();
+      if (!err.pageUrl) err.pageUrl = page.url();
 
-        results.push({ name, status: 'fail', dur, error: msg });
+      results.push({ name, status: 'fail', dur, error: msg });
 
-        const icon = err.uiIssue ? `${C.yellow}⚠${C.reset}` : `${C.red}${C.bold}✗${C.reset}`;
-        console.log(
-          `  ${icon}  ${C.red}${C.bold}${name.padEnd(34)}${C.reset}` +
-          `  ${C.dim}${fmtDur(dur)}${C.reset}`
-        );
+      const icon = err.uiIssue ? `${C.yellow}⚠${C.reset}` : `${C.red}${C.bold}✗${C.reset}`;
+      console.log(
+        `  ${icon}  ${C.red}${C.bold}${name.padEnd(34)}${C.reset}` +
+        `  ${C.dim}${fmtDur(dur)}${C.reset}`
+      );
 
-        printErrorBlock(name, err, dur, effectiveCrit);
+      printErrorBlock(name, err, dur, effectiveCrit);
 
-        if (effectiveCrit) {
-          halted     = true;
-          haltReason = autoStopper ? 'session expired' : 'login failed';
-          throw err;
-        }
+      if (effectiveCrit) {
+        halted     = true;
+        haltReason = autoStopper ? 'session expired' : 'login failed';
+        throw err;
       }
-    });
+      // Non-critical: swallowed here so the sweep continues to the next module —
+      // Playwright already recorded the step itself as failed, above.
+    }
   };
 }
 
@@ -292,6 +300,8 @@ test.describe('Regression', () => {
 
     const results = [];
     const step    = makeStepRunner(results, page);
+    const loginPage     = new RentalLoginPage(page);
+    const dashboardPage = new RentalDashboardPage(page);
 
     console.log(`\n${HR_THICK}`);
     console.log(`  ${C.bold}Regression  ·  Full Module Sweep + UI Audit${C.reset}`);
@@ -301,55 +311,28 @@ test.describe('Regression', () => {
 
     // ── Login (critical — halts on failure) ────────────────────────────────────
     await step('Login', async () => {
-      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-      await page.waitForLoadState('networkidle').catch(() => {});
-      await page.locator("//input[@placeholder='User Name']").fill(USER_NAME);
-      await page.locator("//input[@placeholder='Password']").fill(PASSWORD);
-      await page.locator("//button[@type='submit']").click();
-      await page.waitForLoadState('networkidle').catch(() => {});
+      await loginPage.goto(BASE_URL);
+      await loginPage.login(USER_NAME, PASSWORD);
+      await loginPage.loginDaa(ADMIN_EMAIL, ADMIN_PASSWORD);
+      await loginPage.selectBuildingIfPrompted();
 
-      await page.locator("//a[@href='/login']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//input[@placeholder='Email ID']").fill(ADMIN_EMAIL);
-      await page.locator("//input[@placeholder='Password']").fill(ADMIN_PASSWORD);
-      await page.locator("//button[@type='submit']").click();
-      await page.waitForLoadState('networkidle').catch(() => {});
-
-      await page.locator('.spinnerMainDiv').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
-      const nativeSelectVisible = await page.locator('select').first().isVisible().catch(() => false);
-      if (nativeSelectVisible) {
-        await page.locator('select').first().selectOption({ index: 1 });
-        await page.locator("//button[normalize-space()='Continue']").click();
-        await page.waitForLoadState('networkidle').catch(() => {});
-      } else {
-        const dropdown = page.locator("//div[contains(@class,'Select RemoveLine__value-container')]").first();
-        if (await dropdown.isVisible().catch(() => false)) {
-          await dropdown.click({ timeout: 10000 });
-          await page.locator("//div[@id='react-select-2-option-0']").click().catch(() => {});
-          await page.locator("//div[@class='common_L_Red_Btn']/button").click().catch(() => {});
-          await page.waitForLoadState('networkidle').catch(() => {});
-        }
-      }
-
-      await expect(page.locator("//a[normalize-space()='Dashboard']")).toBeVisible({ timeout: 15000 });
+      await expect(loginPage.dashboardLink).toBeVisible({ timeout: 15000 });
     }, { critical: true });
 
     // ── Dashboard ──────────────────────────────────────────────────────────────
     await step('Dashboard', async () => {
-      await page.locator("//a[normalize-space()='Dashboard']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Dashboard']")).toBeVisible();
+      await dashboardPage.openDashboard();
+      await expect(dashboardPage.dashboardLink).toBeVisible();
     });
 
     // ── Applicants + its tabs (submodules) ────────────────────────────────────
     await step('Applicants', async () => {
-      await page.locator("//a[normalize-space()='Applicants']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//nav[@class='nav nav-tabs']")).toBeVisible({ timeout: 10000 });
+      await dashboardPage.openApplicants();
+      await expect(dashboardPage.navTabs).toBeVisible({ timeout: 10000 });
     });
 
     {
-      const tabs  = page.locator("//nav[@class='nav nav-tabs']//a[@role='tab']");
+      const tabs  = dashboardPage.navTabItems;
       const count = await tabs.count().catch(() => 0);
       for (let i = 0; i < count; i++) {
         const label = (await tabs.nth(i).textContent().catch(() => '') || '').trim() || `Tab ${i + 1}`;
@@ -362,13 +345,12 @@ test.describe('Regression', () => {
 
     // ── Tenants + its tabs (submodules) ───────────────────────────────────────
     await step('Tenants', async () => {
-      await page.locator("//a[contains(@href,'/auth/tenant')]").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//nav[@class='nav nav-tabs']")).toBeVisible({ timeout: 10000 });
+      await dashboardPage.openTenants();
+      await expect(dashboardPage.navTabs).toBeVisible({ timeout: 10000 });
     });
 
     {
-      const tabs  = page.locator("//nav[@class='nav nav-tabs']//a[@role='tab']");
+      const tabs  = dashboardPage.navTabItems;
       const count = await tabs.count().catch(() => 0);
       for (let i = 0; i < count; i++) {
         const label = (await tabs.nth(i).textContent().catch(() => '') || '').trim() || `Tab ${i + 1}`;
@@ -395,60 +377,39 @@ test.describe('Regression', () => {
 
     for (const item of manageItems) {
       await step(`Manage › ${item}`, async () => {
-        await page.locator("//*[normalize-space()='Manage']").first().click({ timeout: 10000 });
-        await page.locator(
-          `//div[contains(@class,'dropdown-menu show')]//a[normalize-space()='${item}']`
-        ).click();
-        await page.waitForLoadState('domcontentloaded');
+        await dashboardPage.openManageItem(item);
         await expect(page).toHaveURL(/mondofi/, { timeout: 10000 });
       });
     }
 
     // ── Inbox ──────────────────────────────────────────────────────────────────
     await step('Inbox', async () => {
-      await page.locator("//a[normalize-space()='Inbox']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("text=Inbox").first()).toBeVisible({ timeout: 10000 });
+      await dashboardPage.openInbox();
+      await expect(dashboardPage.inboxHeading).toBeVisible({ timeout: 10000 });
     });
 
     // ── Issues ─────────────────────────────────────────────────────────────────
     await step('Issues', async () => {
-      await page.locator("//a[normalize-space()='Issues']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("text=Issues").first()).toBeVisible({ timeout: 10000 });
+      await dashboardPage.openIssues();
+      await expect(dashboardPage.issuesHeading).toBeVisible({ timeout: 10000 });
     });
 
     // ── View ───────────────────────────────────────────────────────────────────
     await step('View', async () => {
-      await page.locator("//a[contains(normalize-space(),'View')]").first().click({ timeout: 10000 });
-      await page.waitForLoadState('domcontentloaded');
-      const items = page.locator("//div[contains(@class,'dropdown-menu show')]//a");
-      const count = await items.count().catch(() => 0);
-      if (count > 0) {
-        await items.first().click();
-        await page.waitForLoadState('domcontentloaded');
-      }
+      await dashboardPage.openViewMenu();
       await expect(page).toHaveURL(/mondofi/, { timeout: 10000 });
     });
 
     // ── Financial ──────────────────────────────────────────────────────────────
     await step('Financial', async () => {
-      await page.locator("//a[contains(normalize-space(),'Financial')]").first().click({ timeout: 10000 });
-      await page.waitForLoadState('domcontentloaded');
-      const items = page.locator("//div[contains(@class,'dropdown-menu show')]//a");
-      const count = await items.count().catch(() => 0);
-      if (count > 0) {
-        await items.first().click();
-        await page.waitForLoadState('domcontentloaded');
-      }
+      await dashboardPage.openFinancialMenu();
       await expect(page).toHaveURL(/mondofi/, { timeout: 10000 });
     });
 
     // ── Car Share ──────────────────────────────────────────────────────────────
     await step('Car Share', async () => {
-      await page.locator("//a[normalize-space()='Car Share']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("text=Car Share").first()).toBeVisible({ timeout: 10000 });
+      await dashboardPage.openCarShare();
+      await expect(dashboardPage.carShareHeading).toBeVisible({ timeout: 10000 });
     });
 
     // ── Summary ────────────────────────────────────────────────────────────────

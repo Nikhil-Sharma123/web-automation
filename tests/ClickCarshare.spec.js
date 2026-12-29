@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const dotenv = require('dotenv');
 const path = require('path');
+const { CarshareLoginPage, CarshareDashboardPage } = require('../pages/CarsharePage');
 
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
@@ -218,6 +219,8 @@ test.describe('Carshare', () => {
 
     const results = [];
     const step    = makeStepRunner(results, page);
+    const loginPage     = new CarshareLoginPage(page);
+    const dashboardPage = new CarshareDashboardPage(page);
 
     console.log(`\n${HR_THICK}`);
     console.log(`  ${C.bold}Carshare Navigation  ·  All Modules${C.reset}`);
@@ -227,187 +230,94 @@ test.describe('Carshare', () => {
 
     // ── Login (critical — halts on failure) ────────────────────────────────────
     await step('Login', async () => {
-      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-      await page.waitForLoadState('networkidle').catch(() => {});
-      await page.locator("//input[@placeholder='User Name']").fill(USER_NAME);
-      await page.locator("//input[@placeholder='Password']").fill(PASSWORD);
-      await page.locator("//button[@type='submit']").click();
-      await page.waitForLoadState('networkidle').catch(() => {});
+      await loginPage.goto(BASE_URL);
+      await loginPage.login(USER_NAME, PASSWORD);
+      await loginPage.loginDaa(CARSHARE_EMAIL, CARSHARE_PASS);
+      await loginPage.selectBuildingIfPrompted();
 
-      await page.locator("//a[@href='/login']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//input[@placeholder='Email ID']").fill(CARSHARE_EMAIL);
-      await page.locator("//input[@placeholder='Password']").fill(CARSHARE_PASS);
-      await page.locator("//button[@type='submit']").click();
-      await page.waitForLoadState('networkidle').catch(() => {});
-
-      await page.locator('.spinnerMainDiv').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
-      const nativeSelectVisible = await page.locator('select').first().isVisible().catch(() => false);
-      if (nativeSelectVisible) {
-        await page.locator('select').first().selectOption({ index: 1 });
-        await page.locator("//button[normalize-space()='Continue']").click();
-        await page.waitForLoadState('networkidle').catch(() => {});
-      } else {
-        const dropdown = page.locator("//div[contains(@class,'Select RemoveLine__value-container')]").first();
-        if (await dropdown.isVisible().catch(() => false)) {
-          await dropdown.click({ timeout: 10000 });
-          await page.locator("//div[@id='react-select-2-option-0']").click().catch(() => {});
-          await page.locator("//div[@class='common_L_Red_Btn']/button").click().catch(() => {});
-          await page.waitForLoadState('networkidle').catch(() => {});
-        }
-      }
-
-      const reachedCarshare = await page.waitForURL(/\/auth\/carshare/, { timeout: 10000 }).catch(() => false);
-      const hasApplicationsLink = await page.getByRole('link', { name: /Applications/i }).first().isVisible({ timeout: 10000 }).catch(() => false);
-      const hasLogo = await page.locator("//img[@alt='logoimage']").isVisible({ timeout: 10000 }).catch(() => false);
-
-      if (!reachedCarshare && !hasApplicationsLink && !hasLogo) {
+      if (!(await loginPage.hasReachedCarshare())) {
         throw new Error('Login did not reach the expected carshare app state');
       }
     }, { critical: true, timeout: 60000 });
 
     await step('Applications', async () => {
-      await page.locator("//a[normalize-space()='Applications']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("a[data-rb-event-key='rejected']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("a[data-rb-event-key='denied']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("a[data-rb-event-key='denied']")).toBeVisible();
+      await dashboardPage.openApplications();
+      await expect(dashboardPage.deniedApplicationsTab).toBeVisible();
     });
 
     await step('Drivers', async () => {
-      await page.locator("//a[normalize-space()='Drivers']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("a[data-rb-event-key='suspended']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("a[data-rb-event-key='deactivated']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("a[data-rb-event-key='deactivated']")).toBeVisible();
+      await dashboardPage.openDrivers();
+      await expect(dashboardPage.deactivatedDriversTab).toBeVisible();
     });
 
     await step('Bookings', async () => {
-      await page.locator("//a[normalize-space()='Bookings']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Bookings']")).toBeVisible();
+      await dashboardPage.clickNavLink('Bookings');
+      await expect(dashboardPage.navLink('Bookings')).toBeVisible();
     });
 
     await step('Cars', async () => {
-      await page.locator("//a[normalize-space()='Cars']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Cars']")).toBeVisible();
+      await dashboardPage.clickNavLink('Cars');
+      await expect(dashboardPage.navLink('Cars')).toBeVisible();
     });
 
     await step('Pricing', async () => {
-      await page.locator("//a[normalize-space()='Pricing']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Pricing']")).toBeVisible();
+      await dashboardPage.clickNavLink('Pricing');
+      await expect(dashboardPage.navLink('Pricing')).toBeVisible();
     });
 
     await step('Stations', async () => {
-      await page.locator("//a[normalize-space()='Stations']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Stations']")).toBeVisible();
+      await dashboardPage.clickNavLink('Stations');
+      await expect(dashboardPage.navLink('Stations')).toBeVisible();
     });
 
     await step('Parking', async () => {
-      await page.locator("//a[normalize-space()='Parking']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Parking']")).toBeVisible();
+      await dashboardPage.clickNavLink('Parking');
+      await expect(dashboardPage.navLink('Parking')).toBeVisible();
     });
 
     await step('Alerts', async () => {
-      await page.locator("//a[normalize-space()='Alerts']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Alerts']")).toBeVisible();
+      await dashboardPage.clickNavLink('Alerts');
+      await expect(dashboardPage.navLink('Alerts')).toBeVisible();
     });
 
     await step('Fees', async () => {
-      await page.locator("//a[normalize-space()='Service Fees']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Tax']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Fees']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Late Fees']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Open Return Fees']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Inspection']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Inspection']")).toBeVisible();
+      await dashboardPage.openFeesChain();
+      await expect(dashboardPage.navLink('Inspection')).toBeVisible();
     });
 
     await step('Settings', async () => {
-      await page.locator("//a[normalize-space()='Settings']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Settings']")).toBeVisible();
+      await dashboardPage.clickNavLink('Settings');
+      await expect(dashboardPage.navLink('Settings')).toBeVisible();
     });
 
     await step('Reports', async () => {
-      await page.locator("//a[normalize-space()='Reports']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Reports']")).toBeVisible();
+      await dashboardPage.clickNavLink('Reports');
+      await expect(dashboardPage.navLink('Reports')).toBeVisible();
     });
 
     await step('Users', async () => {
-      await page.locator("//a[@href='/auth/users']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("a[data-rb-event-key='all']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[contains(normalize-space(),'Deactivated')]").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[contains(normalize-space(),'Deactivated')]")).toBeVisible();
+      await dashboardPage.openUsers();
+      await expect(dashboardPage.deactivatedUsersLink).toBeVisible();
     });
 
     await step('Manage', async () => {
-      const toggle = "//div[contains(@class,'mr-auto newMrAuto navbar-nav')]//div[1]//div[1]//div[1]//a[1]";
-      await page.locator(toggle).click();
-      await page.locator("//a[normalize-space()='Administrators']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Admin Roles']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(toggle).click();
-      await page.locator("//a[normalize-space()='Set Up']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(toggle).click();
-      await page.locator("//a[normalize-space()='MoPoints']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator("//a[normalize-space()='Settings']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(toggle).click();
-      await page.locator("//a[normalize-space()='Mobile App URLs']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//a[normalize-space()='Mobile App URLs']")).toBeVisible();
+      await dashboardPage.openManageFlow();
+      await expect(dashboardPage.navLink('Mobile App URLs')).toBeVisible();
     });
 
     await step('Inbox', async () => {
-      const tab = (n) => `//nav[@class='nav nav-tabs']//a[@role='tab'][normalize-space()='${n}']`;
-      await page.locator("//a[normalize-space()='Inbox']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(tab('Contacts')).click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(tab('AGENTS')).click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(tab('DAA')).click();
-      await page.waitForLoadState('domcontentloaded');
-      await page.locator(tab('Former Users')).click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator(tab('Former Users'))).toBeVisible();
+      await dashboardPage.openInboxFlow();
+      await expect(dashboardPage.tabLink('Former Users')).toBeVisible();
     });
 
     await step('View', async () => {
-      const viewToggle = "//body/div[@id='root']/div[@class='publicArea__content_main carshare_only']/div[@class='customLogedHeader']/nav[@class='navbar navbar-expand-lg navbar-light fixed-top']/div[@id='responsive-navbar-nav']/div[@class='mr-auto newMrAuto navbar-nav']/div[2]/div[1]/div[1]/a[1]";
-      await page.locator(viewToggle).click();
-      await page.locator("//a[normalize-space()='User App Usage']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("text=User App Usage Reports")).toBeVisible();
+      await dashboardPage.openViewUserAppUsage();
+      await expect(dashboardPage.userAppUsageHeading).toBeVisible();
     });
 
     await step('Dashboard', async () => {
-      await page.locator("//img[@alt='logoimage']").click();
-      await page.waitForLoadState('domcontentloaded');
-      await expect(page.locator("//img[@alt='logoimage']")).toBeVisible();
+      await dashboardPage.openDashboardViaLogo();
+      await expect(dashboardPage.logo).toBeVisible();
     });
 
     // ── Summary ────────────────────────────────────────────────────────────────
